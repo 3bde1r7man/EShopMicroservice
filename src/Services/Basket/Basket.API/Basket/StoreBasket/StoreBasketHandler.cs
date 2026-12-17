@@ -1,4 +1,5 @@
 ﻿using Basket.API.Data;
+using Discount.Grpc;
 
 namespace Basket.API.Basket.StoreBasket
 {
@@ -17,18 +18,34 @@ namespace Basket.API.Basket.StoreBasket
     }
 
 
-    public class StoreBasketCommandHandler(IBasketRepository repository)
+    public class StoreBasketCommandHandler
+        (IBasketRepository repository, DiscountProtoService.DiscountProtoServiceClient discountClient)
         : ICommandHandler<StoreBasketCommand, StoreBasketResult>
     {
         public async Task<StoreBasketResult> Handle(StoreBasketCommand command, CancellationToken cancellationToken)
         {
+
             var cart = command.Cart;
-            
-            // TODO: Update the cache
+
+            await DeductDiscountsFromCartItems(cart, cancellationToken);
             await repository.UpdateBasketAsync(cart, cancellationToken);
 
             return new StoreBasketResult(cart.UserName);
 
+        }
+
+
+        private async Task DeductDiscountsFromCartItems(ShoppingCart cart, CancellationToken cancellationToken)
+        {
+            foreach (var item in cart.Items)
+            {
+                var discountRequest = new GetDiscountRequest { ProductName = item.ProductName };
+                var discountResponse = await discountClient.GetDiscountAsync(discountRequest, cancellationToken: cancellationToken);
+                if (discountResponse != null)
+                {
+                    item.Price -= discountResponse.Amount;
+                }
+            }
         }
     }
 }
